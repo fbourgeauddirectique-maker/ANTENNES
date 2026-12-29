@@ -1,5 +1,5 @@
 // Garde l'appli ouvrable sans réseau. La base des antennes, elle, est rangée par la page.
-const CACHE = 'antennes-v1', FICHIERS = ['./', 'index.html', 'icon.png'];
+const CACHE = 'antennes-v2', FICHIERS = ['./', 'index.html', 'icon.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHIERS)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys()
   .then(k => Promise.all(k.filter(n => n.startsWith('antennes-') && n !== CACHE).map(n => caches.delete(n))))

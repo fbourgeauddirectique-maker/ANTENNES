@@ -695,6 +695,7 @@ header{padding:calc(env(safe-area-inset-top,0px) + 8px) 12px 8px;background:var(
 .puce{flex:none;min-height:44px;padding:0 13px;border:1px solid var(--trait);border-radius:22px;background:var(--carte);display:inline-flex;align-items:center;gap:7px;font-weight:600;font-size:.92rem}
 .puce[aria-pressed=true]{background:var(--encre);color:var(--fond);border-color:var(--encre)}
 .puce[aria-pressed=mixed]{border:2px solid var(--encre)}
+#puces .hs{gap:6px}.hs-p{width:17px;height:17px;border-radius:50%;background:#c20000;color:#fff;font:800 12px/17px system-ui;text-align:center;flex:none}
 .pt{width:13px;height:13px;border-radius:50%;flex:none;border:1.5px solid #fff;box-shadow:0 0 0 1px #0004}
 #sugg{position:absolute;left:12px;right:12px;top:calc(env(safe-area-inset-top,0px) + 60px);background:var(--carte);border:1px solid var(--trait);border-radius:12px;box-shadow:var(--ombre);max-height:46vh;overflow:auto;z-index:20}
 #sugg button{display:block;width:100%;text-align:left;min-height:48px;padding:9px 14px;border:0;border-bottom:1px solid var(--trait);background:none}#sugg button:last-child{border:0}
@@ -708,6 +709,10 @@ main{flex:1;position:relative;min-height:0}
 .mk i{display:block;width:24px;height:24px;border-radius:50%;border:2.5px solid #fff;box-shadow:0 1px 4px #0008}
 .mk.projet i{border-style:dashed;border-color:#111;opacity:.75}
 .mk.choisi i{width:32px;height:32px;box-shadow:0 0 0 3px #111,0 0 0 5px #fff}
+.mk.hs::after,.am.hs::after{content:"!";position:absolute;top:1px;right:1px;width:18px;height:18px;border-radius:50%;background:#c20000;color:#fff;border:2px solid #fff;font:800 12px/14px system-ui;text-align:center}
+.orph{width:24px;height:24px;border-radius:6px;transform:rotate(45deg);border:2.5px solid #c20000;box-shadow:0 0 0 2px #fff,0 1px 5px #0008}
+.panne{background:light-dark(#fdeaea,#43191a);border-left:4px solid light-dark(#c20000,#ff7b72);border-radius:8px;padding:9px 12px;margin-top:9px;font-size:.94rem}.panne b{color:light-dark(#a80000,#ffb3ad)}
+.rouge{color:light-dark(#a80000,#ffb3ad)!important;font-weight:600!important}
 .am{display:grid;place-items:center}
 .am b{display:grid;place-items:center;min-width:36px;height:36px;padding:0 7px;border-radius:18px;background:#15212ae8;color:#fff;border:2px solid #fff;font-size:13px;font-variant-numeric:tabular-nums;box-shadow:0 1px 4px #0006}
 .moi{width:20px;height:20px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 1px #0005,0 1px 6px #0007}
@@ -867,12 +872,36 @@ const coul=o=>COUL[meta.ops[o]]||AUTRES[o%AUTRES.length];
 const bande=y=>{const s=meta.sys[y],f=s.match(/\d+$/);return meta.gens[y]+' '+(f?f[0]:s)};
 const LA=i=>X.la[i]/1e5,LO=i=>X.lo[i]/1e5;
 
+/* ---------- Pannes du jour (Arcep), recopiées dans le dépôt par une tâche GitHub ---------- */
+let pan=mem.lire('pannes',null),PS=new Map,PO=[],panErr='',panVu=0;
+const OPA={'Orange':'ORANGE','SFR':'SFR','Free':'FREE MOBILE','Bouygues Telecom':'BOUYGUES TELECOM'};
+function rattacher(){PS=new Map;PO=[];if(!pan||!X)return;const veut=new Map;
+ pan.p.forEach((p,k)=>{p.op=meta.ops.indexOf(OPA[p[0]]||p[0].toUpperCase());if(p[1])veut.set(p[1],[])});
+ let j=0,i=0;for(const s of X.sta.split('|')){while(X.deb[i+1]<=j)i++;veut.get(s)?.push([i,X.op[j]]);j++}
+ for(const p of pan.p){let c=veut.get(p[1])||[],b=null,bd=1e9;for(const[i,o]of c){const d=dist(p[2],p[3],LA(i),LO(i));if(d<bd){bd=d;b=[i,o]}}
+  if(!b&&!p[1]&&p.op>=0){const a=p[2]*1e5,o=p[3]*1e5;for(let i=0;i<X.la.length;i++)if(Math.abs(X.la[i]-a)<60&&Math.abs(X.lo[i]-o)<90&&toutOp(i)&(1<<p.op)){const d=dist(p[2],p[3],LA(i),LO(i));if(d<bd&&d<60){bd=d;b=[i,p.op]}}}
+  if(b){if(!PS.has(b[0]))PS.set(b[0],{m:0,l:[]});const e=PS.get(b[0]);e.m|=1<<b[1];e.l.push({o:b[1],p})}else PO.push(p)}}
+const pannesDe=(i,o)=>(PS.get(i)?.l||[]).filter(x=>x.o===o).map(x=>x.p);
+const orphOk=p=>p.op<0?mOp===-1:!!(mOp&(1<<p.op));
+async function lirePannes(force){if(!force&&Date.now()-panVu<36e5)return;panVu=Date.now();const h=location.hostname.match(/^(.+)\.github\.io$/),d=location.pathname.split('/')[1];
+ try{const u=h&&d?`https://raw.githubusercontent.com/${h[1]}/${d}/HEAD/pannes.json`:'pannes.json';const j=await lireJson(u+'?t='+Math.floor(Date.now()/3e5),15000);if(!Array.isArray(j.p)||!j.date)throw Error('format');panErr='';
+  if(!pan||j.date!==pan.date||j.p.length!==pan.p.length||force){pan={date:j.date,p:j.p};mem.ecrire('pannes',pan);rattacher();puces();dessiner();if(vue==='liste')liste();if(choix!=null)fiche(choix,true)}}
+ catch(e){panErr=/404/.test(e.message)?'absent':'reseau';if(panErr==='reseau')panVu=0}
+ if(vue==='base'&&!encours)base()}
+const heure=s=>{const m=(s||'').match(/^(\d{4})-(\d\d)-(\d\d)(?: (\d\d):(\d\d))?/);return m?m[3]+'/'+m[2]+'/'+m[1]+(m[4]&&m[4]+m[5]!=='0000'?' à '+m[4]+' h '+m[5]:''):''};
+function services(s){const g=(l,k,t)=>{const h=k.filter(([i])=>s[i]==='H').map(x=>x[1]),o=k.filter(([i])=>s[i]==='O').map(x=>x[1]);if(!h.length&&!o.length)return s[t]==='H'?l+' : hors service':s[t]==='O'?l+' : fonctionne':'';return l+' : '+[h.length&&h.join(', ')+' hors service',o.length&&o.join(', ')+(o.length>1?' fonctionnent':' fonctionne')].filter(Boolean).join(' ; ')};
+ return[g('Voix',[[0,'2G'],[1,'3G'],[2,'4G']],6),g('Données',[[3,'3G'],[4,'4G'],[5,'5G']],7)].filter(Boolean)}
+function boitePanne(p){const t=p[9]?new Date(p[9].replace(' ','T')):null,j=t&&!isNaN(t)?Math.floor((Date.now()-t)/864e5):-1;
+ return el('div',{class:'panne'},el('b',null,p[7]==='MAINT'?'En maintenance':'En panne'),t?' depuis le '+heure(p[9])+(j>1?', soit '+nb(j)+' jours':''):'',...services(p[6]).map(x=>el('div',null,x)),p[10]?el('div',null,'Fin prévue : '+heure(p[10])):null,el('div',{class:'doux petit'},'Déclaré à l\'Arcep, liste du '+jour(pan.date)))}
+function ficheOrph(p){const d=$('#dlg');d.replaceChildren(el('div',{class:'ftete'},el('div',null,el('h2',null,p[0]+', '+(p[4]||'commune non précisée')),el('p',{class:'doux petit'},'Site déclaré sans lien avec un support de la base'+(p[1]?' (station '+p[1]+')':''))),croix(()=>d.close())),
+ el('div',{class:'in'},boitePanne(p),el('div',{class:'acts'},el('a',{class:'bt fort',target:'_blank',rel:'noopener',href:`https://www.google.com/maps/dir/?api=1&destination=${p[2]},${p[3]}`},'Y aller'),el('button',{class:'bt',onclick:()=>{d.close();aller('carte');map.setView([p[2],p[3]],15)}},'Voir sur la carte')),el('p',{class:'doux petit'},'La position est celle donnée par l\'opérateur, parfois approximative.')));d.showModal()}
+
 /* ---------- Filtres : rien de coché = tout ---------- */
 let F=mem.lire('filtres',{ops:[],sys:[],st:[1,1,0]});
 let mOp=0,mSy=0;
 function masques(){mOp=mSy=0;meta.ops.forEach((o,i)=>{if(F.ops.includes(o))mOp|=1<<i});meta.sys.forEach((s,i)=>{if(F.sys.includes(s))mSy|=1<<i});if(!mOp)mOp=-1;if(!mSy)mSy=-1}
 // Opérateurs d'un support qui passent les filtres (0 = support masqué)
-function garde(i){let m=0;for(let j=X.deb[i];j<X.deb[i+1];j++){const b=1<<X.op[j];if(mOp&b&&((F.st[0]?X.s0[j]:0)|(F.st[1]?X.s1[j]:0)|(F.st[2]?X.s2[j]:0))&mSy)m|=b}return m}
+function garde(i){if(F.pn&&!PS.has(i))return 0;let m=0;for(let j=X.deb[i];j<X.deb[i+1];j++){const b=1<<X.op[j];if(mOp&b&&((F.st[0]?X.s0[j]:0)|(F.st[1]?X.s1[j]:0)|(F.st[2]?X.s2[j]:0))&mSy)m|=b}return F.pn?m&PS.get(i).m:m}
 function actif(i){for(let j=X.deb[i];j<X.deb[i+1];j++)if(mOp&(1<<X.op[j])&&(X.s0[j]|X.s1[j])&mSy)return true;return false}
 const listeOps=m=>meta.ops.map((_,i)=>i).filter(i=>m&(1<<i)).sort((a,b)=>rang(a)-rang(b));
 const rang=o=>{const k=['ORANGE','SFR','BOUYGUES TELECOM','FREE MOBILE'].indexOf(meta.ops[o]);return k<0?9+o:k};
@@ -884,8 +913,8 @@ function etatGen(g){const s=meta.sys.filter((_,i)=>meta.gens[i]===g),n=s.filter(
 function basGen(g){const s=meta.sys.filter((_,i)=>meta.gens[i]===g),e=etatGen(g);F.sys=F.sys.filter(x=>!s.includes(x));if(e==='false')F.sys.push(...s);change()}
 const puceOp=(o,cb)=>el('button',{type:'button',class:'puce','aria-pressed':String(F.ops.includes(meta.ops[o])),onclick:()=>{bascule(F.ops,meta.ops[o]);change();cb?.()}},el('span',{class:'pt',style:'background:'+coul(o)}),nomOp(o));
 function puces(){const z=$('#puces'),x=z.scrollLeft,extra=F.ops.some(o=>!NOMS[o])||!F.st[0]||!F.st[1]||F.st[2];
- z.replaceChildren(el('button',{type:'button',class:'puce','aria-pressed':extra?'mixed':null,onclick:filtres},'Filtres'),
- ...listeOps(-1).filter(o=>NOMS[meta.ops[o]]||F.ops.includes(meta.ops[o])).map(o=>puceOp(o)),...GEN.map(g=>el('button',{type:'button',class:'puce','aria-pressed':etatGen(g),onclick:()=>basGen(g)},g)));z.scrollLeft=x}
+ z.replaceChildren(...[el('button',{type:'button',class:'puce','aria-pressed':extra?'mixed':null,onclick:filtres},'Filtres'),pan?el('button',{type:'button',class:'puce','aria-pressed':String(!!F.pn),onclick:()=>{F.pn=F.pn?0:1;change()}},el('span',{class:'hs-p','aria-hidden':'true'},'!'),'Pannes'):null,
+ ...listeOps(-1).filter(o=>NOMS[meta.ops[o]]||F.ops.includes(meta.ops[o])).map(o=>puceOp(o)),...GEN.map(g=>el('button',{type:'button',class:'puce','aria-pressed':etatGen(g),onclick:()=>basGen(g)},g))].filter(Boolean));z.scrollLeft=x}
 const X_='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg>';
 const croix=f=>{const b=el('button',{type:'button',class:'plat','aria-label':'Fermer',onclick:f});b.innerHTML=X_;return b};
 function filtres(){const d=$('#dlg'),y=d.scrollTop;
@@ -893,7 +922,7 @@ function filtres(){const d=$('#dlg'),y=d.scrollTop;
  el('div',{class:'in'},el('h3',null,'Statut'),...STAT.map((s,i)=>{const c=el('input',{type:'checkbox',onchange:()=>{F.st[i]=c.checked?1:0;if(!F.st.some(Boolean)){F.st=[1,1,0];dire('Il faut garder au moins un statut.')}change();filtres()}});c.checked=!!F.st[i];return el('label',{class:'coche'},c,s)}),
  el('h3',null,'Bandes (MHz)'),el('div',{class:'puces'},...triSys().map(i=>el('button',{type:'button',class:'puce','aria-pressed':String(F.sys.includes(meta.sys[i])),onclick:()=>{bascule(F.sys,meta.sys[i]);change();filtres()}},bande(i)))),
  el('h3',null,'Opérateurs'),el('div',{class:'puces'},...listeOps(-1).map(o=>puceOp(o,filtres))),
- el('div',{class:'acts',style:'margin-top:20px'},el('button',{class:'bt fort',onclick:()=>d.close()},'Voir le résultat'),el('button',{class:'bt',onclick:()=>{F={ops:[],sys:[],st:[1,1,0]};change();filtres()}},'Tout remettre à zéro'))));
+ el('div',{class:'acts',style:'margin-top:20px'},el('button',{class:'bt fort',onclick:()=>d.close()},'Voir le résultat'),el('button',{class:'bt',onclick:()=>{F={ops:[],sys:[],st:[1,1,0],pn:0};change();filtres()}},'Tout remettre à zéro'))));
  if(!d.open)d.showModal();d.scrollTop=y}
 $('#dlg').addEventListener('click',e=>{if(e.target===e.currentTarget)e.currentTarget.close()});
 
@@ -905,15 +934,16 @@ function initCarte(){const v=mem.lire('vue',[46.6,2.4,6]);map=L.map('carte',{zoo
 function dessiner(){if(!X||!map)return;const z=map.getZoom(),b=map.getBounds().pad(.08),s=b.getSouth()*1e5,n=b.getNorth()*1e5,w=b.getWest()*1e5,e=b.getEast()*1e5,pas=z>=17?1:z>=15?30:z>=13?44:60,G=new Map;let tot=0;
  const ech=256*2**z;
  for(let i=0;i<X.la.length;i++){const a=X.la[i],o=X.lo[i];if(a<s||a>n||o<w||o>e)continue;const m=garde(i);if(!m)continue;tot++;if(i===choix)continue;
-  const sn=Math.sin(a/1e5*R),x=(o/36e6+.5)*ech,y=(.5-Math.log((1+sn)/(1-sn))/(4*Math.PI))*ech,k=Math.floor(x/pas)+'_'+Math.floor(y/pas);const g=G.get(k);if(g){g.n++;g.a+=a;g.o+=o;g.t.length<40&&g.t.push(i)}else G.set(k,{n:1,a,o,m,i,t:[i]})}
+  const sn=Math.sin(a/1e5*R),x=(o/36e6+.5)*ech,y=(.5-Math.log((1+sn)/(1-sn))/(4*Math.PI))*ech,k=Math.floor(x/pas)+'_'+Math.floor(y/pas);const h=PS.has(i)&&PS.get(i).m&m?1:0,g=G.get(k);if(g){g.n++;g.h+=h;g.a+=a;g.o+=o;g.t.length<40&&g.t.push(i)}else G.set(k,{n:1,h,a,o,m,i,t:[i]})}
  cMk.clearLayers();
  for(const g of G.values()){const p=[g.a/g.n/1e5,g.o/g.n/1e5];
   if(g.n===1)poser(g.i,g.m,false);
-  else L.marker(p,{keyboard:false,icon:L.divIcon({className:'am',iconSize:[44,44],html:'<b>'+(g.n>=1e4?Math.round(g.n/1e3)+' k':nb(g.n))+'</b>'})}).on('click',()=>{const meme=g.n<=40&&g.t.every(i=>X.la[i]===X.la[g.i]&&X.lo[i]===X.lo[g.i]);meme||z>=19?empile(g.t):map.setView(p,Math.min(19,z+(z<9?3:2)))}).addTo(cMk)}
+  else L.marker(p,{keyboard:false,icon:L.divIcon({className:'am'+(g.h?' hs':''),iconSize:[44,44],html:'<b>'+(g.n>=1e4?Math.round(g.n/1e3)+' k':nb(g.n))+'</b>'})}).on('click',()=>{const meme=g.n<=40&&g.t.every(i=>X.la[i]===X.la[g.i]&&X.lo[i]===X.lo[g.i]);meme||z>=19?empile(g.t):map.setView(p,Math.min(19,z+(z<9?3:2)))}).addTo(cMk)}
+ if(F.pn||z>=11)for(const p of PO){const a=p[2]*1e5,o=p[3]*1e5;if(a<s||a>n||o<w||o>e||!orphOk(p))continue;if(F.pn)tot++;L.marker([p[2],p[3]],{title:'Panne '+p[0],icon:L.divIcon({className:'mk',iconSize:[44,44],html:'<div class="orph" style="background:'+(p.op<0?'#777':coul(p.op))+'"></div>'})}).on('click',()=>ficheOrph(p)).addTo(cMk)}
  if(choix!=null)poser(choix,garde(choix)||toutOp(choix),true);
- $('#compte').textContent=tot?nb(tot)+(tot>1?' supports':' support'):'Aucun support ici'}
+ $('#compte').textContent=tot?nb(tot)+(tot>1?' supports':' support')+(F.pn?' en panne':''):F.pn?'Aucune panne ici':'Aucun support ici'}
 const toutOp=i=>{let m=0;for(let j=X.deb[i];j<X.deb[i+1];j++)m|=1<<X.op[j];return m};
-function poser(i,m,c){L.marker([LA(i),LO(i)],{title:'Support '+X.id[i],zIndexOffset:c?1000:0,icon:L.divIcon({className:'mk'+(c?' choisi':'')+(actif(i)?'':' projet'),iconSize:[44,44],html:'<i style="background:'+part(m)+'"></i>'})}).on('click',()=>ouvrirFiche(i)).addTo(cMk)}
+function poser(i,m,c){L.marker([LA(i),LO(i)],{title:'Support '+X.id[i],zIndexOffset:c?1000:0,icon:L.divIcon({className:'mk'+(c?' choisi':'')+(PS.has(i)&&PS.get(i).m&m?' hs':'')+(actif(i)?'':' projet'),iconSize:[44,44],html:'<i style="background:'+part(m)+'"></i>'})}).on('click',()=>ouvrirFiche(i)).addTo(cMk)}
 async function empile(t){const d=$('#dlg');d.replaceChildren(el('div',{class:'ftete'},el('div',null,el('h2',null,t.length+' supports au même endroit')),croix(()=>d.close())),el('div',{class:'in'},...await Promise.all(t.map(i=>ligne(i,()=>d.close())))));d.showModal()}
 const azs=s=>[...new Set(String(s||'').split('|').filter(x=>x!=='').map(Number).filter(x=>!isNaN(x)).map(x=>x%360))].sort((a,b)=>a-b);
 function pointA(la,lo,c,m){return[la+m*Math.cos(c*R)/111320,lo+m*Math.sin(c*R)/(111320*Math.cos(la*R))]}
@@ -937,14 +967,14 @@ async function fiche(i,garderPos){const d=await detail(i);if(choix!==i)return;se
    el('button',{class:'bt',onclick:async()=>{const t=la.toFixed(5)+', '+lo.toFixed(5);try{await navigator.clipboard.writeText(t);dire('Coordonnées copiées : '+t)}catch{dire(t,8000)}}},'Copier le point')),
   el('dl',{class:'infos'},...[['Hauteur',d[0]?nb(d[0])+' m':'non précisée'],['Support',NAT[d[1]]||'non précisé'],['Propriétaire',TPO[d[2]]||'non précisé'],['Adresse',[d[3]&&d[4],d[5]].filter(Boolean).join(', ')||'—'],['Point GPS',la.toFixed(5)+', '+lo.toFixed(5)]].flatMap(([a,b])=>[el('dt',null,a),el('dd',null,b)])),
   ...q.map(o=>{const a=azs(o[2]),em=[...o[3]].sort((x,y)=>GEN.indexOf(meta.gens[x[0]])-GEN.indexOf(meta.gens[y[0]])||parseInt(bande(x[0]).slice(3))-parseInt(bande(y[0]).slice(3)));
-   return el('section',{class:'op'+(g&&!(g&(1<<o[0]))?' pale':'')},el('div',{class:'opl'},el('div',null,el('h3',null,el('span',{class:'pt',style:'background:'+coul(o[0])}),nomOp(o[0])),el('p',{class:'petit doux'},'Station '+o[1]),el('p',{class:'petit'},a.length?'Azimuts : '+a.map(x=>x+'°').join(', '):'Azimuts non précisés')),a.length?boussole(a,coul(o[0])):null),
+   return el('section',{class:'op'+(g&&!(g&(1<<o[0]))?' pale':'')},el('div',{class:'opl'},el('div',null,el('h3',null,el('span',{class:'pt',style:'background:'+coul(o[0])}),nomOp(o[0])),el('p',{class:'petit doux'},'Station '+o[1]),el('p',{class:'petit'},a.length?'Azimuts : '+a.map(x=>x+'°').join(', '):'Azimuts non précisés')),a.length?boussole(a,coul(o[0])):null),...pannesDe(i,o[0]).filter(p=>!p[1]||p[1]===o[1]).map(boitePanne),
    el('table',null,el('tbody',null,...em.map(m=>el('tr',null,el('td',null,bande(m[0])),el('td',null,STAT[m[2]],m[3]!=null&&m[3]!==''?el('span',{class:'doux'},' · azimuts '+azs(m[3]).map(x=>x+'°').join(', ')):null),el('td',null,jour(m[1])))))))}),
   el('p',{class:'petit doux',style:'margin-top:8px'},'La date est celle de la mise en service. Les azimuts sont ceux déclarés à l\'ANFR, le tracé sur la carte est indicatif.')));
  f.hidden=false;f.querySelector('.fcorps').scrollTop=pos||0;axe(i,d);
  if(d[6])lireJson('https://geo.api.gouv.fr/communes/'+encodeURIComponent(d[6])+'?fields=nom').then(j=>{if(j.nom)com.textContent=d[5]+' '+j.nom},()=>{})}
 async function axe(i,d){const z=$('#axe');if(!z||!moi)return;d=d||await detail(i);if(choix!==i)return;const m=dist(moi.la,moi.lo,LA(i),LO(i)),vers=cap(moi.la,moi.lo,LA(i),LO(i)),dep=cap(LA(i),LO(i),moi.la,moi.lo),g=garde(i)||-1;
- z.hidden=false;z.replaceChildren(el('b',null,'À '+km(m)+' de vous, au '+rose(vers)+' ('+Math.round(vers)%360+'°)'));
- if(m<30000&&m>15&&![8,9,10].includes(d[1])){const l=[...d[7]].filter(o=>g&(1<<o[0])&&azs(o[2]).length).sort((a,b)=>rang(a[0])-rang(b[0])).map(o=>{const v=azs(o[2]).map(a=>[a,Math.abs(((dep-a+540)%360)-180)]).sort((a,b)=>a[1]-b[1])[0],e=Math.round(v[1]);return el('li',null,el('span',{class:'pt',style:'background:'+coul(o[0])}),el('span',null,nomOp(o[0])+' : secteur '+v[0]+'°, '+(e<=10?'vous êtes dans l\'axe':e<=35?'écart de '+e+'°':'vous êtes hors de l\'axe ('+e+'°)')))});if(l.length)z.append(el('ul',null,...l))}}
+ z.hidden=false;z.replaceChildren(el('b',null,'À '+km(m)+' de vous, '+(/^[eo]/.test(rose(vers))?'à l\'':'au ')+rose(vers)+' ('+Math.round(vers)%360+'°)'));
+ if(m<30000&&m>15&&![8,9,10].includes(d[1])){const l=[...d[7]].filter(o=>g&(1<<o[0])&&azs(o[2]).length).sort((a,b)=>rang(a[0])-rang(b[0])).map(o=>{const v=azs(o[2]).map(a=>[a,Math.abs(((dep-a+540)%360)-180)]).sort((a,b)=>a[1]-b[1])[0],e=Math.round(v[1]);return el('li',null,el('span',{class:'pt',style:'background:'+coul(o[0])}),el('span',null,nomOp(o[0])+' : secteur '+v[0]+'°, '+(e<=10?'vous êtes dans l\'axe':e<=35?'écart de '+e+'°':'vous êtes hors de l\'axe ('+e+'°)'),pannesDe(i,o[0]).length?el('span',{class:'rouge'},' · en panne'):null))});if(l.length)z.append(el('ul',null,...l))}}
 
 /* ---------- Ma position ---------- */
 let suivi=null,centrer=false;
@@ -977,12 +1007,13 @@ document.addEventListener('pointerdown',e=>{if(!e.target.closest('header'))sg.hi
 let rayon=mem.lire('rayon',1000),nl=0,combien=40;
 const centre=()=>ici||(moi?{...moi,nom:'ma position'}:(c=>({la:c.lat,lo:c.lng,nom:'le centre de la carte'}))(map.getCenter()));
 function autour(c,r){const dl=r/111000*1e5,dg=dl/Math.cos(c.la*R),a=c.la*1e5,o=c.lo*1e5,t=[];for(let i=0;i<X.la.length;i++){if(Math.abs(X.la[i]-a)>dl||Math.abs(X.lo[i]-o)>dg)continue;const m=garde(i);if(!m)continue;const d=dist(c.la,c.lo,LA(i),LO(i));if(d<=r)t.push({i,m,d})}return t.sort((x,y)=>x.d-y.d)}
-async function ligne(i,avant){const d=await detail(i),c=centre(),m=garde(i)||toutOp(i),dd=dist(c.la,c.lo,LA(i),LO(i));return el('button',{type:'button',class:'ligne',onclick:()=>{avant?.();ouvrirFiche(i)}},el('i',{style:'background:'+part(m)}),el('span',null,el('b',null,titreDe(d)),el('small',null,listeOps(m).map(nomOp).join(', ')+(actif(i)?'':' · projet')),el('small',null,[d[0]?nb(d[0])+' m de haut':'',NAT[d[1]]].filter(Boolean).join(' · '))),el('em',null,km(dd),el('small',null,rose(cap(c.la,c.lo,LA(i),LO(i))))))}
-async function liste(){const n=++nl,c=centre(),t=autour(c,rayon),z=$('#v-liste');const l=await Promise.all(t.slice(0,combien).map(x=>ligne(x.i)));if(n!==nl)return;
- const s=el('select',{'aria-label':'Rayon',onchange:()=>{rayon=+s.value;combien=40;mem.ecrire('rayon',rayon);liste()}},...[500,1000,2000,5000,10000,20000].map(r=>el('option',{value:r},km(r))));s.value=rayon;
- z.replaceChildren(el('h2',null,t.length?nb(t.length)+(t.length>1?' supports':' support'):'Aucun support'),el('p',{class:'doux'},'Autour de '+(c.nom==='ma position'?'votre position':c.nom)),
+async function ligne(i,avant){const d=await detail(i),c=centre(),m=garde(i)||toutOp(i),dd=dist(c.la,c.lo,LA(i),LO(i));return el('button',{type:'button',class:'ligne',onclick:()=>{avant?.();ouvrirFiche(i)}},el('i',{style:'background:'+part(m)}),el('span',null,el('b',null,titreDe(d)),el('small',null,listeOps(m).map(nomOp).join(', ')+(actif(i)?'':' · projet')),PS.has(i)&&PS.get(i).m&m?el('small',{class:'rouge'},'En panne ou maintenance : '+listeOps(PS.get(i).m&m).map(nomOp).join(', ')):null,el('small',null,[d[0]?nb(d[0])+' m de haut':'',NAT[d[1]]].filter(Boolean).join(' · '))),el('em',null,km(dd),el('small',null,rose(cap(c.la,c.lo,LA(i),LO(i))))))}
+const ligneOrph=p=>el('button',{type:'button',class:'ligne',onclick:()=>ficheOrph(p.p)},el('i',{style:'background:'+(p.p.op<0?'#777':coul(p.p.op))}),el('span',null,el('b',null,p.p[4]||'Commune non précisée'),el('small',{class:'rouge'},'En panne ou maintenance : '+p.p[0]),el('small',null,'Support non identifié')),el('em',null,km(p.d)));
+async function liste(){const n=++nl,c=centre(),t=autour(c,rayon),z=$('#v-liste');const l=await Promise.all(t.slice(0,combien).map(x=>ligne(x.i)));if(n!==nl)return;const orph=F.pn?PO.filter(orphOk).map(p=>({p,d:dist(c.la,c.lo,p[2],p[3])})).filter(x=>x.d<=rayon).sort((a,b)=>a.d-b.d):[];
+ const s=el('select',{'aria-label':'Rayon',onchange:()=>{rayon=+s.value;combien=40;mem.ecrire('rayon',rayon);liste()}},...[500,1000,2000,5000,10000,20000,50000,100000].map(r=>el('option',{value:r},km(r))));s.value=rayon;
+ z.replaceChildren(el('h2',null,t.length?nb(t.length)+(t.length>1?' supports':' support')+(F.pn?' en panne':''):F.pn?'Aucun support en panne':'Aucun support'),el('p',{class:'doux'},'Autour de '+(c.nom==='ma position'?'votre position':c.nom)),
  el('div',{class:'barre'},s,el('button',{class:'bt',disabled:!t.length,onclick:e=>excel(t,c,e.currentTarget)},'Excel'),el('button',{class:'bt',disabled:!t.length,onclick:()=>gpx(t,c)},'GPX')),
- ...(t.length?l:[el('p',{class:'doux',style:'margin-top:20px'},'Élargissez le rayon ou retirez un filtre.')]),t.length>combien?el('button',{class:'bt',style:'margin-top:14px;width:100%',onclick:()=>{combien+=60;liste()}},'Voir la suite'):'')}
+ ...(t.length?l:[el('p',{class:'doux',style:'margin-top:20px'},'Élargissez le rayon ou retirez un filtre.')]),t.length>combien?el('button',{class:'bt',style:'margin-top:14px;width:100%',onclick:()=>{combien+=60;liste()}},'Voir la suite'):'',...(orph.length?[el('h3',{style:'margin-top:22px'},'Pannes sans support identifié ('+orph.length+')'),...orph.slice(0,60).map(ligneOrph)]:[]))}
 async function donner(blob,nom){const f=new File([blob],nom,{type:blob.type});if(navigator.canShare?.({files:[f]})&&/iP(hone|ad)|Android/.test(navigator.userAgent+(navigator.maxTouchPoints>1?' iPad':'')))try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}
  const a=el('a',{href:URL.createObjectURL(blob),download:nom});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 let xl;const chargerXl=()=>window.XLSX?Promise.resolve():xl||(xl=new Promise((ok,ko)=>{const s=el('script',{src:'https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js',onload:ok,onerror:()=>{xl=null;s.remove();ko(Error('L\'export Excel demande une connexion la première fois.'))}});document.head.append(s)}));
@@ -990,9 +1021,9 @@ const retenues=(o)=>o[3].filter(m=>F.st[m[2]]&&mSy&(1<<m[0]));
 const nomFichier=c=>'antennes-'+(c.nom||'').normalize('NFD').replace(/[^\w]+/g,'-').replace(/^-|-$/g,'').slice(0,40).toLowerCase();
 async function excel(t,c,b){b.disabled=true;try{await chargerXl();t=t.slice(0,3000);const A=[],B=[];
  for(const x of t){const d=await detail(x.i),la=LA(x.i),lo=LO(x.i),O=d[7].filter(o=>x.m&(1<<o[0])).sort((a,b)=>rang(a[0])-rang(b[0])),nom=X.id[x.i]+' '+titreDe(d);
-  A.push({Nom:nom,Latitude:la,Longitude:lo,'Distance (m)':Math.round(x.d),'N° support':X.id[x.i],'Hauteur (m)':d[0]||'',Type:NAT[d[1]]||'','Propriétaire':TPO[d[2]]||'',Adresse:[d[3],d[4]].filter(Boolean).join(', '),'Code postal':d[5],'Opérateurs':O.map(o=>nomOp(o[0])).join(', ')});
+  A.push({Nom:nom,Latitude:la,Longitude:lo,'Distance (m)':Math.round(x.d),'N° support':X.id[x.i],'Hauteur (m)':d[0]||'',Type:NAT[d[1]]||'','Propriétaire':TPO[d[2]]||'',Adresse:[d[3],d[4]].filter(Boolean).join(', '),'Code postal':d[5],'Opérateurs':O.map(o=>nomOp(o[0])).join(', '),'Panne':(PS.get(x.i)?.l||[]).filter(y=>x.m&(1<<y.o)).map(({o,p})=>nomOp(o)+' : '+(p[7]==='MAINT'?'maintenance':'panne')+(p[9]?' depuis le '+heure(p[9]):'')).join(' ; ')});
   for(const o of O)for(const m of retenues(o))B.push({'N° support':X.id[x.i],Station:o[1],'Opérateur':nomOp(o[0]),'Génération':meta.gens[m[0]],'Système':meta.sys[m[0]],Statut:STAT[m[2]],'Mise en service':jour(m[1]),Azimuts:azs(m[3]??o[2]).join(' / '),Latitude:la,Longitude:lo})}
- const w=XLSX.utils.book_new(),f=(r,n,l)=>{const s=XLSX.utils.json_to_sheet(r);s['!cols']=l.map(wch=>({wch}));XLSX.utils.book_append_sheet(w,s,n)};f(A,'Supports',[34,11,11,12,11,11,22,24,44,11,30]);f(B,'Bandes',[11,13,14,11,14,26,15,18,11,11]);
+ const w=XLSX.utils.book_new(),f=(r,n,l)=>{const s=XLSX.utils.json_to_sheet(r);s['!cols']=l.map(wch=>({wch}));XLSX.utils.book_append_sheet(w,s,n)};f(A,'Supports',[34,11,11,12,11,11,22,24,44,11,30,50]);f(B,'Bandes',[11,13,14,11,14,26,15,18,11,11]);
  await donner(new Blob([XLSX.write(w,{type:'array',bookType:'xlsx'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),nomFichier(c)+'.xlsx')}catch(e){dire(clair(e))}finally{b.disabled=false}}
 async function gpx(t,c){const h=s=>String(s).replace(/[<>&"]/g,k=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'})[k]);let s='<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Antennes" xmlns="http://www.topografix.com/GPX/1/1">\n';
  for(const x of t.slice(0,3000)){const d=await detail(x.i);s+=`<wpt lat="${LA(x.i)}" lon="${LO(x.i)}"><name>${h(X.id[x.i]+' '+titreDe(d))}</name><desc>${h(listeOps(x.m).map(nomOp).join(', ')+' - '+(d[0]||'?')+' m')}</desc></wpt>\n`}await donner(new Blob([s+'</gpx>'],{type:'application/gpx+xml'}),nomFichier(c)+'.gpx')}
@@ -1002,18 +1033,26 @@ let nouvelle=mem.lire('nouvelle',null);
 function base(){const z=$('#v-base'),zone=el('div'),dispo=nouvelle&&nouvelle.titre>meta.titre;
  const T=listeOps(-1).filter(o=>NOMS[meta.ops[o]]).map(o=>{const s=[new Set,new Set,new Set];const m4=meta.gens.reduce((a,g,i)=>g==='4G'?a|1<<i:a,0),m5=meta.gens.reduce((a,g,i)=>g==='5G'?a|1<<i:a,0),m35=1<<meta.sys.indexOf('5G NR 3500');for(let i=0;i<X.la.length;i++)for(let j=X.deb[i];j<X.deb[i+1];j++)if(X.op[j]===o){const v=X.s0[j]|X.s1[j];if(v&m4)s[0].add(i);if(v&m5)s[1].add(i);if(v&m35)s[2].add(i)}return el('tr',null,el('td',null,nomOp(o)),...s.map(x=>el('td',null,nb(x.size))))});
  const maj=async b=>{b.disabled=true;try{const d=await derniere();nouvelle=d;mem.ecrire('nouvelle',d);mem.ecrire('vu',Date.now());if(d.titre<=meta.titre){zone.replaceChildren(el('p',{class:'doux'},'Vous avez déjà la dernière version.'));pastille();return}
-   if(!dispo){base();return}await installer(d,zone);const id=choix!=null?X.id[choix]:null;await charger();masques();puces();if(id!=null){choix=null;fermer()}dessiner();pastille();base();dire('La base est à jour.')}catch(e){zone.replaceChildren(el('p',{style:'color:var(--alerte)'},clair(e)))}finally{b.disabled=false}};
+   if(!dispo){base();return}await installer(d,zone);const id=choix!=null?X.id[choix]:null;await charger();masques();rattacher();puces();if(id!=null){choix=null;fermer()}dessiner();pastille();base();dire('La base est à jour.')}catch(e){zone.replaceChildren(el('p',{style:'color:var(--alerte)'},clair(e)))}finally{b.disabled=false}};
  z.replaceChildren(el('h2',null,'Base du '+jour(meta.titre)),el('p',{class:'doux'},nb(meta.sites)+' supports, '+nb(meta.lignes)+' lignes d\'émission.'),
  el('div',{class:'acts'},el('button',{class:'bt'+(dispo?' fort':''),onclick:e=>maj(e.currentTarget)},dispo?'Télécharger celle du '+jour(nouvelle.titre):'Chercher une mise à jour')),zone,
- el('div',{class:'bloc'},el('h3',null,'Supports équipés, France entière'),el('table',{class:'n'},el('thead',null,el('tr',null,...['','4G','5G','5G 3500'].map(x=>el('th',null,x)))),el('tbody',null,...T)),el('p',{class:'doux petit',style:'margin-top:8px'},'En service ou techniquement opérationnels, projets exclus.')),
- el('div',{class:'bloc'},el('h3',null,'Lire la carte'),el('p',null,'Chaque pastille est un support, avec une part de couleur par opérateur. Un nombre regroupe plusieurs supports : touchez-le pour vous rapprocher.'),el('p',null,'Une pastille à bord pointillé ne porte que des projets.'),el('p',null,'Les fiches et la liste marchent sans réseau. Le fond de carte et la recherche d\'adresse demandent une connexion.')),
- el('p',{class:'doux petit',style:'margin-top:16px'},'Données : ANFR, via data.gouv.fr, Licence Ouverte 2.0. Adresses : IGN Géoplateforme. Fond : © contributeurs OpenStreetMap.'))}
+ blocPannes(),el('div',{class:'bloc'},el('h3',null,'Supports équipés, France entière'),el('table',{class:'n'},el('thead',null,el('tr',null,...['','4G','5G','5G 3500'].map(x=>el('th',null,x)))),el('tbody',null,...T)),el('p',{class:'doux petit',style:'margin-top:8px'},'En service ou techniquement opérationnels, projets exclus.')),
+ el('div',{class:'bloc'},el('h3',null,'Lire la carte'),el('p',null,'Chaque pastille est un support, avec une part de couleur par opérateur. Un nombre regroupe plusieurs supports : touchez-le pour vous rapprocher.'),el('p',null,'Une pastille à bord pointillé ne porte que des projets.'),el('p',null,'Un point d\'exclamation rouge signale une panne ou une maintenance. Un losange cerclé de rouge est une panne que la base ne relie à aucun support.'),el('p',null,'Les fiches et la liste marchent sans réseau. Le fond de carte et la recherche d\'adresse demandent une connexion.')),
+ el('p',{class:'doux petit',style:'margin-top:16px'},'Données : ANFR et Arcep, via data.gouv.fr, Licence Ouverte. Adresses : IGN Géoplateforme. Fond : © contributeurs OpenStreetMap.'))}
+function blocPannes(){const vieux=pan&&Date.now()-new Date(pan.date+'T12:00')>2.5*864e5,c={};if(pan)for(const p of pan.p){const k=OPA[p[0]]?NOMS[OPA[p[0]]]:p[0];c[k]=c[k]||[0,0];c[k][p[7]==='MAINT'?1:0]++}
+ const b=el('button',{class:'bt',style:'margin-top:12px',onclick:async()=>{b.disabled=true;await lirePannes(true);dire(panErr?'Les pannes n\'ont pas pu être lues.':'Pannes à jour.')}},'Relire les pannes');
+ return el('div',{class:'bloc'},el('h3',null,pan?'Pannes du '+jour(pan.date):'Pannes du jour'),
+ pan?el('table',{class:'n'},el('thead',null,el('tr',null,...['','Pannes','Maintenances'].map(x=>el('th',null,x)))),el('tbody',null,...Object.entries(c).sort((a,b)=>b[1][0]+b[1][1]-a[1][0]-a[1][1]).map(([k,v])=>el('tr',null,el('td',null,k),...v.map(x=>el('td',null,nb(x))))))):null,
+ pan?el('p',{class:'doux petit',style:'margin-top:8px'},nb(pan.p.length)+' sites déclarés par les opérateurs, dont '+nb(PO.length)+' que la base ne permet pas de relier à un support.'):null,
+ vieux?el('p',{class:'rouge',style:'margin-top:8px'},'Cette liste date. Dans GitHub, onglet Actions, vérifiez que la tâche « Pannes du jour » est active.'):null,
+ panErr==='absent'?el('p',{style:'margin-top:8px'},'Le fichier pannes.json n\'est pas encore dans votre dépôt GitHub. Il est créé par la tâche « Pannes du jour », onglet Actions.'):panErr==='reseau'?el('p',{style:'margin-top:8px'},'Lecture impossible pour le moment'+(pan?' : voici la dernière liste connue.':'. Vérifiez la connexion.')):null,b)}
 function pastille(){$('.bas [data-v=base]').classList.toggle('neuf',!!(nouvelle&&meta&&nouvelle.titre>meta.titre))}
 function aller(v){vue=v;for(const k of['carte','liste','base'])$('#v-'+k).hidden=k!==v;for(const b of document.querySelectorAll('.bas button'))b.dataset.v===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');if(v==='carte'){map.invalidateSize();dessiner()}if(v==='liste'){combien=40;liste()}if(v==='base'&&!encours)base()}
 document.querySelector('.bas').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&X)aller(b.dataset.v)});
 
 /* ---------- Départ ---------- */
-function pret(){$('#accueil').hidden=true;masques();if(!map)initCarte();puces();dessiner();pastille()}
+function pret(){$('#accueil').hidden=true;if(!pan)F.pn=0;masques();rattacher();if(!map)initCarte();puces();dessiner();pastille();lirePannes()}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&X)lirePannes()});
 $('#go').onclick=async()=>{const b=$('#go');b.disabled=true;try{await installer(await derniere(),$('#prog'));await charger();pret();geo(true)}catch(e){$('#prog').replaceChildren(el('p',{style:'color:var(--alerte)'},clair(e)));b.textContent='Réessayer'}finally{b.disabled=false}};
 (async()=>{let ok=false;try{ok=await charger()}catch{}if(!ok){$('#accueil').hidden=false;return}pret();if(mem.lire('geo',false))geo(false);
  if(Date.now()-mem.lire('vu',0)>864e5)try{nouvelle=await derniere();mem.ecrire('nouvelle',nouvelle);mem.ecrire('vu',Date.now());pastille()}catch{}})();
