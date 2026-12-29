@@ -1,0 +1,57 @@
+# Recopie chaque jour les pannes de sites mobiles publiées par l'Arcep (data.gouv.fr)
+# dans pannes.json, que l'appli Antennes peut lire.
+name: Pannes du jour
+on:
+  schedule:
+    - cron: '23 10 * * *'
+    - cron: '47 12 * * *'
+    - cron: '23 16 * * *'
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/pannes.yml']
+permissions:
+  contents: write
+concurrency: pannes
+jobs:
+  copie:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lire le fichier de l'Arcep
+        run: |
+          cat > /tmp/pannes.py <<'PY'
+          import json, re, time, urllib.request
+          def lire(u):
+              for n in range(4):
+                  try:
+                      q = urllib.request.Request(u, headers={'User-Agent': 'appli-antennes'})
+                      return json.load(urllib.request.urlopen(q, timeout=60))
+                  except Exception as e:
+                      if n == 3: raise
+                      time.sleep(15)
+          jeu = lire('https://www.data.gouv.fr/api/1/datasets/sites-indisponibles/')
+          jours = [(r['title'][:10], r['url']) for r in jeu['resources'] if re.match(r'\d{4}-\d\d-\d\d\.geojson$', r['title'])]
+          date, url = max(jours)
+          lignes = []
+          for f in lire(url)['features']:
+              p, g = f['properties'], (f.get('geometry') or {}).get('coordinates')
+              if not g or g[0] is None or g[1] is None: continue
+              t = lambda k: str(p.get(k) or '').strip()
+              s = ''.join({'HS': 'H', 'OK': 'O'}.get(t(k), '-') for k in ('voix2g','voix3g','voix4g','data3g','data4g','data5g','voix','data'))
+              lignes.append([t('operateur'), t('station_anfr'), round(float(g[1]), 5), round(float(g[0]), 5), t('commune'), t('departement'), s,
+                             t('raison'), t('detail'), t('debut') or t('debut_voix') or t('debut_data'), t('fin') or t('fin_voix') or t('fin_data')])
+          assert lignes, 'fichier vide'
+          json.dump({'date': date, 'p': sorted(lignes)}, open('pannes.json', 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+          print(date, len(lignes), 'sites')
+          PY
+          python3 /tmp/pannes.py
+      - name: Enregistrer s'il y a du nouveau
+        run: |
+          git add pannes.json
+          if git diff --cached --quiet; then echo "Rien de nouveau"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Pannes du jour"
+          git pull --rebase
+          git push
